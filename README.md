@@ -1,10 +1,12 @@
 # JustETF Fund Data
 
 Fetches the full ETF/ETC universe from [justetf.com](https://www.justetf.com)
-and saves it as one CSV row per unique fund. The single script
-[fetch_justetf_funds.py](fetch_justetf_funds.py) fetches the data and writes the
-CSV. It does no filtering or ranking — filter and sort the output downstream as
-you need.
+and saves it as one CSV row per unique fund, then optionally filters and ranks it.
+
+| Script | Purpose |
+| --- | --- |
+| [fetch_justetf_funds.py](fetch_justetf_funds.py) | Fetches all funds from JustETF → `justetf-funds.csv` (no filtering or sorting) |
+| [filter_justetf_funds.py](filter_justetf_funds.py) | Filters by minimum annualized return and sorts by return/risk → `justetf-funds-filtered.csv` |
 
 ## What it does
 
@@ -51,6 +53,45 @@ Output file: <absolute path to justetf-funds.csv>
 
 A typical run fetches ~4,800 raw rows and writes ~4,200 unique funds.
 
+## Filtering and ranking
+
+[filter_justetf_funds.py](filter_justetf_funds.py) reads the fetched CSV
+locally (no HTTP requests) and writes a filtered, sorted copy with the same
+columns:
+
+```bash
+python3 filter_justetf_funds.py                      # defaults: 10% min, justetf-funds.csv → justetf-funds-filtered.csv
+python3 filter_justetf_funds.py --min-return 15      # stricter threshold
+python3 filter_justetf_funds.py -i in.csv -o out.csv # custom input/output files
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `-m`, `--min-return` | `10` | Minimum annualized 1Y/3Y/5Y return, in percent per year |
+| `-i`, `--input` | `justetf-funds.csv` | Input CSV (next to the script) |
+| `-o`, `--output` | `justetf-funds-filtered.csv` | Output CSV (next to the script) |
+
+- **Filter:** JustETF's `3Y_ret_%` and `5Y_ret_%` are cumulative, so they are
+  annualized (`(1 + r)^(1/n) - 1`) before comparing. A fund is kept only if
+  *every available* 1Y/3Y/5Y annualized return is ≥ the threshold. Missing
+  periods (e.g. a fund younger than 5 years) are skipped; funds with none of the
+  three are dropped.
+- **Sort:** descending by a weighted score. Return/risk ratios from different
+  periods aren't on the same scale (a 1Y ratio of 3.0 is common, a 5Y ratio of
+  1.8 is exceptional), so each of `1Y_rr`, `3Y_rr`, `5Y_rr` is first converted
+  to a percentile among the kept funds that have that period. The score is
+  `0.5·pct(5Y) + 0.3·pct(3Y) + 0.2·pct(1Y)`; a period a fund doesn't have yet
+  (e.g. younger than 5 years) counts as the 50th percentile, so a short track
+  record can't outrank an equally strong long one.
+
+  The weights lean on the long period because the periods overlap — the most
+  recent year is part of all three windows — so even these weights count the
+  last 12 months most. Both knobs are constants at the top of the script:
+  `RATIO_WEIGHTS` (per-period weights) and `MISSING_PERCENTILE` (lower values
+  penalize young funds harder).
+
+It prints a summary of input rows, threshold, saved rows and the output path.
+
 ## Output columns
 
 Rows are in JustETF's native order.Column names use compact abbreviations
@@ -58,6 +99,9 @@ Rows are in JustETF's native order.Column names use compact abbreviations
 `_rr` return/risk, `_vol_%` volatility, `_mdd_%` max drawdown, `_yield_%`
 dividend yield). `Y1`–`Y4` are discrete calendar-year returns (most recent
 first), distinct from the trailing `1Y` window.
+
+All `_ret_%` columns are **total returns**: they include dividends, so
+distributing and accumulating funds can be compared directly.
 
 | Column | Meaning |
 | --- | --- |
