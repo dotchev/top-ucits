@@ -110,7 +110,7 @@ def parse_date(value: Any) -> str | None:
     text = clean_text(value)
     if text is None:
         return None
-    return datetime.strptime(text, "%d.%m.%y").date().isoformat()
+    return datetime.strptime(text, "%d/%m/%Y").date().isoformat()
 
 
 def fetch_counter(session: requests.Session) -> str:
