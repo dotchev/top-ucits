@@ -1,10 +1,11 @@
 """Filter and rank JustETF fund data.
 
-Reads the CSV written by fetch_justetf_funds.py, drops funds whose trailing
-1Y, 3Y or 5Y return is below a minimum annualized return, and sorts the rest
-by return/risk ratio in descending order.
+Reads the CSV written by fetch_justetf_funds.py, optionally drops funds whose
+trailing 1Y, 3Y or 5Y return is below a minimum annualized return, and sorts
+the rest by return/risk ratio in descending order.
 
-Filtering: JustETF's 3Y and 5Y returns are cumulative, so they are annualized
+Filtering (only with --min-return; without it every fund is kept and just
+ranked): JustETF's 3Y and 5Y returns are cumulative, so they are annualized
 before comparison. A fund is kept only if every available 1Y/3Y/5Y annualized
 return is >= the threshold; missing periods (e.g. a fund younger than 5 years)
 are skipped. Funds with none of the three returns are dropped.
@@ -98,8 +99,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "-m", "--min-return",
         type=float,
-        default=10.0,
-        help="minimum annualized 1Y/3Y/5Y return in percent (default: %(default)s)",
+        default=None,
+        help="minimum annualized 1Y/3Y/5Y return in percent (default: no return filtering)",
     )
     return parser.parse_args()
 
@@ -112,7 +113,10 @@ def main() -> None:
         fieldnames = reader.fieldnames
         rows = list(reader)
 
-    kept = rank([row for row in rows if passes_filter(row, args.min_return)])
+    if args.min_return is None:
+        kept = rank(rows)
+    else:
+        kept = rank([row for row in rows if passes_filter(row, args.min_return)])
 
     with args.output.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -120,7 +124,10 @@ def main() -> None:
         writer.writerows(kept)
 
     print(f"Input rows: {len(rows)}")
-    print(f"Min annualized return: {args.min_return}%")
+    if args.min_return is None:
+        print("Min annualized return: none (no return filtering)")
+    else:
+        print(f"Min annualized return: {args.min_return}%")
     print(f"Saved rows: {len(kept)}")
     print(f"Output file: {args.output.resolve()}")
 
