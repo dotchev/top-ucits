@@ -6,7 +6,7 @@ and saves it as one CSV row per unique fund, then optionally filters and ranks i
 | Script | Purpose |
 | --- | --- |
 | [fetch_justetf_funds.py](fetch_justetf_funds.py) | Fetches all funds from JustETF → `justetf-funds.csv` (no filtering or sorting) |
-| [filter_justetf_funds.py](filter_justetf_funds.py) | Filters by minimum annualized return and sorts by return/risk → `justetf-funds-filtered.csv` |
+| [filter_justetf_funds.py](filter_justetf_funds.py) | Sorts by return/risk, optionally filtering by minimum annualized return → `justetf-funds-filtered.csv` |
 
 ## What it does
 
@@ -56,23 +56,24 @@ A typical run fetches ~4,800 raw rows and writes ~4,200 unique funds.
 ## Filtering and ranking
 
 [filter_justetf_funds.py](filter_justetf_funds.py) reads the fetched CSV
-locally (no HTTP requests) and writes a filtered, sorted copy with the same
-columns:
+locally (no HTTP requests) and writes a sorted (and, with `--min-return`,
+filtered) copy with the same columns:
 
 ```bash
-python3 filter_justetf_funds.py                      # defaults: 10% min, justetf-funds.csv → justetf-funds-filtered.csv
-python3 filter_justetf_funds.py --min-return 15      # stricter threshold
+python3 filter_justetf_funds.py                      # defaults: no return filter, justetf-funds.csv → justetf-funds-filtered.csv
+python3 filter_justetf_funds.py --min-return 10      # keep only funds with ≥ 10%/year over every available 1Y/3Y/5Y period
 python3 filter_justetf_funds.py -i in.csv -o out.csv # custom input/output files
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `-m`, `--min-return` | `10` | Minimum annualized 1Y/3Y/5Y return, in percent per year |
+| `-m`, `--min-return` | none | Minimum annualized 1Y/3Y/5Y return, in percent per year; omit to skip return filtering |
 | `-i`, `--input` | `justetf-funds.csv` | Input CSV (next to the script) |
 | `-o`, `--output` | `justetf-funds-filtered.csv` | Output CSV (next to the script) |
 
-- **Filter:** JustETF's `3Y_ret_%` and `5Y_ret_%` are cumulative, so they are
-  annualized (`(1 + r)^(1/n) - 1`) before comparing. A fund is kept only if
+- **Filter** (only with `--min-return`; without it every fund is kept):
+  JustETF's `3Y_ret_%` and `5Y_ret_%` are cumulative, so they are annualized
+  (`(1 + r)^(1/n) - 1`) before comparing. A fund is kept only if
   *every available* 1Y/3Y/5Y annualized return is ≥ the threshold. Missing
   periods (e.g. a fund younger than 5 years) are skipped; funds with none of the
   three are dropped.
@@ -139,6 +140,6 @@ Full per-column descriptions live next to `OUTPUT_COLUMNS` in
   hard-code it. See `fetch_counter()` / `COUNTER_RE`.
 - `parse_number`, `clean_text`, and `parse_date` normalize values: strip `%` and
   thousands separators, remove embedded HTML (e.g. `<br />`), and convert
-  JustETF `dd.mm.yy` dates to ISO `yyyy-mm-dd`.
+  JustETF `dd/mm/yyyy` dates to ISO `yyyy-mm-dd`.
 - Be polite to the API — this is live third-party data. Avoid extra requests for
   fields derivable from data already in hand.
