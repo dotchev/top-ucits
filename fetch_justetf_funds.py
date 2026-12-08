@@ -110,7 +110,12 @@ def parse_date(value: Any) -> str | None:
     text = clean_text(value)
     if text is None:
         return None
-    return datetime.strptime(text, "%d.%m.%y").date().isoformat()
+    for fmt in ("%d/%m/%Y", "%d.%m.%y"):
+        try:
+            return datetime.strptime(text, fmt).date().isoformat()
+        except ValueError:
+            continue
+    raise ValueError(f"Unrecognized date format: {text!r}")
 
 
 def fetch_counter(session: requests.Session) -> str:
