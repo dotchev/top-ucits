@@ -56,46 +56,66 @@ A typical run fetches ~4,800 raw rows and writes ~4,200 unique funds.
 ## Filtering and ranking
 
 [filter_justetf_funds.py](filter_justetf_funds.py) reads the fetched CSV
-locally (no HTTP requests) and writes a sorted (and, with `--min-return`,
-filtered) copy with the same columns:
+locally (no HTTP requests) and writes a filtered, ranked copy with the input
+columns plus `category` and `score`:
 
 ```bash
-python3 filter_justetf_funds.py                      # defaults: no return filter, justetf-funds.csv → justetf-funds-filtered.csv
+python3 filter_justetf_funds.py                      # defaults → justetf-funds-filtered.csv
+python3 filter_justetf_funds.py -c Equity            # rank equity funds only
 python3 filter_justetf_funds.py --min-return 10      # keep only funds with ≥ 10%/year over every available 1Y/3Y/5Y period
+python3 filter_justetf_funds.py --as-of 2026-12-08   # fund ages as of the fetch date
 python3 filter_justetf_funds.py -i in.csv -o out.csv # custom input/output files
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `-m`, `--min-return` | none | Minimum annualized 1Y/3Y/5Y return, in percent per year; omit to skip return filtering |
+| `--min-years` | `1` | Drop funds younger than this (years since inception) |
+| `--include-leveraged` | off | Keep *Short & Leveraged* products (dropped by default) |
+| `-c`, `--category` | all | Keep only this category (`Equity`, `Bonds`, `Commodities`, `Crypto`, `Multi-asset`, `Cash`); repeatable |
+| `--as-of` | today | Date used to compute fund ages |
 | `-i`, `--input` | `justetf-funds.csv` | Input CSV (next to the script) |
 | `-o`, `--output` | `justetf-funds-filtered.csv` | Output CSV (next to the script) |
 
-- **Filter** (only with `--min-return`; without it every fund is kept):
-  JustETF's `3Y_ret_%` and `5Y_ret_%` are cumulative, so they are annualized
-  (`(1 + r)^(1/n) - 1`) before comparing. A fund is kept only if
-  *every available* 1Y/3Y/5Y annualized return is ≥ the threshold. Missing
-  periods (e.g. a fund younger than 5 years) are skipped; funds with none of the
-  three are dropped.
-- **Sort:** descending by a weighted score. Return/risk ratios from different
-  periods aren't on the same scale (a 1Y ratio of 3.0 is common, a 5Y ratio of
-  1.8 is exceptional), so each of `1Y_rr`, `3Y_rr`, `5Y_rr` is first converted
-  to a percentile among the kept funds that have that period. The score is
-  `0.5·pct(5Y) + 0.3·pct(3Y) + 0.2·pct(1Y)`; a period a fund doesn't have yet
-  (e.g. younger than 5 years) counts as the 50th percentile, so a short track
-  record can't outrank an equally strong long one.
+- **Filter:** leveraged/inverse products and funds younger than `--min-years`
+  are dropped. With `--min-return`, JustETF's cumulative `3Y_ret_%` and
+  `5Y_ret_%` are annualized (`(1 + r)^(1/n) - 1`) and a fund is kept only if
+  *every available* 1Y/3Y/5Y annualized return is ≥ the threshold.
+- **Score:** a fund is compared only with funds of the same `category`
+  (guessed from its name), on these measures:
+  - **Sharpe above cash** per horizon: (annualized return − cash) / volatility.
+    "Cash" is the return of the Xtrackers EUR Overnight Rate Swap fund in the
+    same file (plus its TER). Plain return/volatility, used before, put
+    money-market funds with ~0.2% volatility at the top.
+  - **Calmar above cash** per horizon: (annualized return − cash) / |max drawdown|.
+  - **Worst calendar year** among `Y1`–`Y4`.
 
-  The weights lean on the long period because the periods overlap — the most
-  recent year is part of all three windows — so even these weights count the
-  last 12 months most. Both knobs are constants at the top of the script:
-  `RATIO_WEIGHTS` (per-period weights) and `MISSING_PERCENTILE` (lower values
-  penalize young funds harder).
+  Each measure becomes a percentile within the category. The percentiles are
+  averaged with `HORIZON_WEIGHTS` (5Y 0.45, 3Y 0.30, 1Y 0.05; Sharpe 60% and
+  Calmar 40% of each) and `WORST_YEAR_WEIGHT` 0.20, **re-weighted over the
+  measures the fund has** — a 3-year-old fund is judged on 1Y/3Y and its
+  calendar years, with no stand-in for the missing 5Y. The result is then
+  **shrunk toward the category middle** by track length
+  (`years / (years + SHRINK_YEARS)`, `SHRINK_YEARS = 2`), so short records
+  count less. Small tie-breakers subtract up to 0.05 for a fee that is high
+  for the category and 0.03 for funds under €50M.
 
-It prints a summary of input rows, threshold, saved rows and the output path.
+  Cash-category funds are listed last: their excess return is ~0 by design.
+  Because scores are within-category percentiles, the overall list mixes the
+  best of each category (e.g. gold ETCs next to equity funds); use
+  `-c Equity` for a single-asset-class ranking.
+
+  Why these weights: in a test that ranked funds with the May 2026 snapshot
+  (`archive/`) and looked at the next 6 months, the 5Y Sharpe and the worst
+  calendar year predicted best, while the 1Y Sharpe and 1Y momentum pointed
+  the wrong way. That is one period, so treat the constants at the top of the
+  script as a starting point.
+
+It prints a summary of the filters, saved rows and the output path.
 
 ## Output columns
 
-Rows are in JustETF's native order.Column names use compact abbreviations
+In `justetf-funds.csv` rows are in JustETF's native order; `justetf-funds-filtered.csv` adds `category` and `score` (see above). Column names use compact abbreviations
 (periods: `1W`/`1M`/`3M`/`6M`/`YTD`/`1Y`/`3Y`/`5Y`; metrics: `_ret_%` return,
 `_rr` return/risk, `_vol_%` volatility, `_mdd_%` max drawdown, `_yield_%`
 dividend yield). `Y1`–`Y4` are discrete calendar-year returns (most recent
