@@ -7,6 +7,7 @@ and saves it as one CSV row per unique fund, then optionally filters and ranks i
 | --- | --- |
 | [fetch_justetf_funds.py](fetch_justetf_funds.py) | Fetches all funds from JustETF → `justetf-funds.csv` (no filtering or sorting) |
 | [filter_justetf_funds.py](filter_justetf_funds.py) | Sorts by return/risk, optionally filtering by minimum annualized return → `justetf-funds-filtered.csv` |
+| [add_sharpe.py](add_sharpe.py) | Adds 1Y/3Y/5Y Sharpe ratios for every fund → `justetf-funds-sharpe.csv` |
 
 ## What it does
 
@@ -113,6 +114,24 @@ python3 filter_justetf_funds.py -i in.csv -o out.csv # custom input/output files
   script as a starting point.
 
 It prints a summary of the filters, saved rows and the output path.
+
+## Sharpe ratios
+
+[add_sharpe.py](add_sharpe.py) reads the fetched CSV locally and writes a copy
+with all funds in the same order plus `1Y_sharpe`, `3Y_sharpe` and `5Y_sharpe`:
+
+```bash
+python3 add_sharpe.py                               # justetf-funds.csv → justetf-funds-sharpe.csv
+python3 add_sharpe.py --risk-free 4                 # fixed 4%/year risk-free rate
+python3 add_sharpe.py --risk-free-isin LU0335044896 # use another fund's return
+python3 add_sharpe.py -i in.csv -o out.csv          # custom input/output files
+```
+
+Each ratio is `(annualized return − risk-free return) / volatility`. By default
+the risk-free return is that of the EUR overnight-rate fund `LU0290358497`
+(XEON) over the same period, plus its TER (returns are net of TER). A ratio is
+blank when the return or volatility is missing. Cash-like funds can get extreme values because their
+volatility is close to zero.
 
 ## Output columns
 
