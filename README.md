@@ -96,9 +96,10 @@ python3 filter_justetf_funds.py -i in.csv -o out.csv # custom input/output files
   measures the fund has** — a 3-year-old fund is judged on 1Y/3Y and its
   calendar years, with no stand-in for the missing 5Y. The result is then
   **shrunk toward the category middle** by track length
-  (`years / (years + SHRINK_YEARS)`, `SHRINK_YEARS = 2`), so short records
-  count less. Small tie-breakers subtract up to 0.05 for a fee that is high
-  for the category and 0.03 for funds under €50M.
+  (`years / (years + SHRINK_YEARS)`, `SHRINK_YEARS = 2`, with years capped at
+  `MAX_TRACK_YEARS = 5` since no measure looks back further), so short records
+  count less. Funds under €100M lose 0.03 for closure and liquidity risk.
+  There is no fee penalty: JustETF returns are already net of TER.
 
   Cash-category funds are listed last: their excess return is ~0 by design.
   Because scores are within-category percentiles, the overall list mixes the
