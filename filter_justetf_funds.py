@@ -26,9 +26,11 @@ Score (see README for the reasoning):
      most, 1Y little) and WORST_YEAR_WEIGHT, re-weighted over the measures the
      fund actually has, so a missing 5Y figure is neither a penalty nor a bonus.
   5. The combined percentile is shrunk toward the category middle (0.5) by
-     track length: factor = years / (years + SHRINK_YEARS).
-  6. Small tie-breaking penalties for a high fee (relative to the category) and
-     for funds under SMALL_FUND_SIZE_M.
+     track length: factor = years / (years + SHRINK_YEARS), with years capped
+     at MAX_TRACK_YEARS (no measure looks back further than 5Y).
+  6. A small penalty for funds under SMALL_FUND_SIZE_M (closure and liquidity
+     risk, which returns don't show). There is no fee penalty: JustETF returns
+     are already net of TER.
 
 Cash funds are listed after all others: their excess return is ~0 by
 definition, so a within-category percentile says nothing useful about them.
@@ -71,10 +73,11 @@ FALLBACK_RISK_FREE = {1: 2.0, 3: 2.5, 5: 2.0}
 # Shrinkage toward the category middle: a fund with this many years of
 # history keeps half of its distance from 0.5.
 SHRINK_YEARS = 2.0
+# Track length beyond this adds no information: the longest horizon is 5Y.
+MAX_TRACK_YEARS = 5.0
 
-# Tie-breakers, in score points (score is roughly 0-1).
-TER_PENALTY = 0.05          # times the fund's TER percentile in its category
-SMALL_FUND_SIZE_M = 50.0    # fund size (millions) below which...
+# Tie-breaker, in score points (score is roughly 0-1).
+SMALL_FUND_SIZE_M = 100.0   # fund size (millions) below which...
 SMALL_FUND_PENALTY = 0.03   # ...this is subtracted
 
 # Drawdowns smaller than this (in %) are floored, so near-zero drawdowns don't
@@ -200,17 +203,14 @@ def score_rows(rows: list[dict[str, str]], all_rows: list[dict[str, str]],
     rf = risk_free_rates(all_rows)
     cats = [category(row["name"]) for row in rows]
     fund_measures = [measures(row, rf) for row in rows]
-    names = sorted({m for fm in fund_measures for m in fm} | {"ter"})
+    names = sorted({m for fm in fund_measures for m in fm})
 
     # Percentile of every measure within the fund's category.
     pct: list[dict[str, float]] = [{} for _ in rows]
     for cat in set(cats):
         idx = [i for i, c in enumerate(cats) if c == cat]
         for name in names:
-            if name == "ter":
-                values = [parse_float(rows[i].get("ter_%")) for i in idx]
-            else:
-                values = [fund_measures[i].get(name, (None,))[0] for i in idx]
+            values = [fund_measures[i].get(name, (None,))[0] for i in idx]
             for i, p in zip(idx, percentiles(values)):
                 if p is not None:
                     pct[i][name] = p
@@ -223,10 +223,9 @@ def score_rows(rows: list[dict[str, str]], all_rows: list[dict[str, str]],
             scores.append(None)
             continue
         raw = sum(pct[i][name] * w for name, (_, w) in fm.items()) / total_weight
-        years = age_years(row, as_of) or 0.0
+        years = min(age_years(row, as_of) or 0.0, MAX_TRACK_YEARS)
         shrink = years / (years + SHRINK_YEARS)
         score = 0.5 + (raw - 0.5) * shrink
-        score -= TER_PENALTY * pct[i].get("ter", 0.5)
         size = parse_float(row.get("size_m"))
         if size is not None and size < SMALL_FUND_SIZE_M:
             score -= SMALL_FUND_PENALTY
